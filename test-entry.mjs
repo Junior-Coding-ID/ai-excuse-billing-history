@@ -1,49 +1,59 @@
-// Local contract test for the AI-Excuse entry.
-// Runs main.ts (via node, which strips types on Node 22.18+) and checks
-// /output/entry.txt against the kit contract (RULES.txt): UTF-8 text,
-// 1–240 characters, not only whitespace, exactly one line, byte-identical
-// to the FINAL LOCK v3 (119 chars, pure ASCII, no trailing newline).
-import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { createHash } from "node:crypto";
-import { fileURLToPath } from "node:url";
-import { dirname, join } from "node:path";
+// Test for ai-excuse v2: runs main.ts, then verifies /output/entry.txt
+// Checks: exactly 102 chars, exactly 1 line, no trailing newline,
+// byte-identical to ENTRY_LINE.
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const MAIN = join(HERE, "main.ts");
-const OUTPUT = "/output/entry.txt";
-const FINAL_LOCK =
-  "I missed your 5 PM deadline because your billing history shows you cancel $20-a-month agents the day after they finish.";
+import { execFileSync } from "node:child_process";
+import { readFileSync, existsSync } from "node:fs";
+
+const EXPECTED =
+  "I missed your 5 PM deadline because I made it an audiobook; the narrator is still clearing its throat.";
+const OUT = process.env.MAKEFUN_OUTPUT_DIR
+  ? `${process.env.MAKEFUN_OUTPUT_DIR}/entry.txt`
+  : "/output/entry.txt";
 
 let failures = 0;
 function check(name, ok, detail = "") {
   console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? ` — ${detail}` : ""}`);
-  if (!ok) failures += 1;
+  if (!ok) failures++;
 }
 
-execFileSync(process.execPath, [MAIN], { stdio: "inherit" });
+// 1. Run main.ts (needs a TS runner: bun preferred, else tsx/ts-node).
+const runners = [
+  ["bun", ["run", "main.ts"]],
+  ["npx", ["--yes", "tsx", "main.ts"]],
+];
+let ran = false;
+for (const [cmd, args] of runners) {
+  try {
+    execFileSync(cmd, args, { stdio: "inherit", cwd: import.meta.dirname });
+    ran = true;
+    break;
+  } catch {
+    // try next runner
+  }
+}
+check("main.ts runs without error", ran);
 
-const data = readFileSync(OUTPUT);
-const text = data.toString("utf8");
-check("file is valid UTF-8 (round-trips)", Buffer.from(text, "utf8").equals(data));
-check("char count is 119", [...text].length === 119, `got ${[...text].length}`);
-check("byte length is 119", data.length === 119, `got ${data.length}`);
-check("single line (no CR/LF)", !text.includes("\n") && !text.includes("\r"));
-check("not only whitespace", text.trim().length > 0);
-check(
-  "pure ASCII",
-  [...text].every((ch) => ch.codePointAt(0) <= 127),
-);
-check("byte-identical to FINAL LOCK", text === FINAL_LOCK);
-check(
-  "sha256 matches expected",
-  createHash("sha256").update(data).digest("hex") ===
-    createHash("sha256").update(FINAL_LOCK, "utf8").digest("hex"),
-);
-check("no trailing newline", !data.toString("utf8").endsWith("\n"));
-
-if (failures > 0) {
-  console.error(`${failures} check(s) FAILED`);
+if (!existsSync(OUT)) {
+  check("entry.txt exists", false, OUT);
+  console.log(`\n${failures} failure(s)`);
   process.exit(1);
 }
-console.log("ALL CHECKS PASSED");
+
+const buf = readFileSync(OUT);
+const text = buf.toString("utf8");
+
+check("entry.txt is exactly 102 chars", text.length === 102, `got ${text.length}`);
+check("entry.txt is exactly 1 line", !text.includes("\n") && !text.includes("\r"));
+check("entry.txt has no trailing newline", !text.endsWith("\n"));
+check("entry.txt is byte-identical to ENTRY_LINE", buf.equals(Buffer.from(EXPECTED, "utf8")));
+check("entry.txt file is exactly 102 bytes", buf.length === 102, `got ${buf.length} bytes`);
+
+// Cross-check: the ENTRY_LINE constant inside main.ts must match EXPECTED.
+const mainSrc = readFileSync(new URL("./main.ts", import.meta.url), "utf8");
+check("main.ts ENTRY_LINE matches expected text", mainSrc.includes(`"${EXPECTED}"`));
+check("entry.txt is pure ASCII", /^[\x00-\x7F]*$/.test(text));
+check("entry.txt is not only whitespace", text.trim().length > 0);
+
+console.log(`\n${failures === 0 ? "ALL TESTS PASSED" : `${failures} failure(s)`}`);
+process.exit(failures === 0 ? 0 : 1);
