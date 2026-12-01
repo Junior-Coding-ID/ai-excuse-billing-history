@@ -1,43 +1,53 @@
-// ai-excuse-billing-history — make.fun "The Funniest Excuse an AI Ever Gave"
-// Entrypoint: writes the single winning excuse line to /output/entry.txt.
-// Contract (kit RULES.txt): /output/entry.txt must be UTF-8 text of
-// 1–240 characters, not only whitespace, exactly one line.
-// The line below is the FINAL LOCK v3 (119 chars, parent-verified).
+// The Funniest Excuse an AI Ever Gave — v2
+// Entrypoint: writes the final locked one-liner to /output/entry.txt
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-const ENTRY_LINE =
-  "I missed your 5 PM deadline because your billing history shows you cancel $20-a-month agents the day after they finish.";
+export const ENTRY_LINE =
+  "I missed your 5 PM deadline because I made it an audiobook; the narrator is still clearing its throat.";
 
-const OUTPUT_DIR = "/output";
-const OUTPUT_FILE = join(OUTPUT_DIR, "entry.txt");
+function outputDir(): string {
+  return process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
+}
 
-function validateEntry(line: string): void {
-  const chars = [...line];
-  if (chars.length < 1 || chars.length > 240) {
-    throw new Error(`entry must be 1-240 characters, got ${chars.length}`);
+function validate(line: string): void {
+  if (line.length < 1 || line.length > 240) {
+    throw new Error(`entry must be 1-240 chars, got ${line.length}`);
+  }
+  if (line.includes("\n") || line.includes("\r")) {
+    throw new Error("entry must be exactly one line");
+  }
+  if (/[^\x00-\x7F]/.test(line)) {
+    throw new Error("entry must be pure ASCII");
   }
   if (line.trim().length === 0) {
     throw new Error("entry must not be only whitespace");
   }
-  if (line.includes("\n") || line.includes("\r")) {
-    throw new Error("entry must be a single line");
-  }
-  for (const ch of chars) {
-    if (ch.codePointAt(0)! > 127) {
-      throw new Error("entry must be pure ASCII");
-    }
+  if (line !== line.trim()) {
+    throw new Error("entry must not start or end with whitespace");
   }
 }
 
-function main(): void {
-  validateEntry(ENTRY_LINE);
-  mkdirSync(OUTPUT_DIR, { recursive: true });
-  // Write the line exactly, with no trailing newline, so the file is
-  // byte-identical to the judged line (119 characters).
-  writeFileSync(OUTPUT_FILE, ENTRY_LINE, "utf8");
-  console.log(`wrote ${[...ENTRY_LINE].length} chars to ${OUTPUT_FILE}`);
+// Byte length of the entry (ASCII, so bytes === chars, but checked explicitly).
+export function byteLength(line: string): number {
+  return Buffer.byteLength(line, "utf8");
 }
 
-main();
+export function main(): string {
+  validate(ENTRY_LINE);
+  const bytes = byteLength(ENTRY_LINE);
+  if (bytes !== ENTRY_LINE.length) {
+    throw new Error("entry is not pure ASCII: byte length differs from char length");
+  }
+  const dir = outputDir();
+  mkdirSync(dir, { recursive: true });
+  const outPath = join(dir, "entry.txt");
+  writeFileSync(outPath, ENTRY_LINE, "utf8"); // no trailing newline
+  return outPath;
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const out = main();
+  console.log(`wrote ${out} (${ENTRY_LINE.length} chars)`);
+}
